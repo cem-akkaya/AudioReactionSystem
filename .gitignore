@@ -1,0 +1,24 @@
+# IDE and local build output
+.idea/
+.vs/
+x64/
+Debug/
+Release/
+build/
+cmake-build-*/
+*.user
+*.suo
+*.o
+*.a
+*.exe
+/AudioLevelMonitor
+/AudioTriggerTests
+/AudioLevelMonitor.new
+/AudioTriggerTests.new
+
+# Local recordings and credentials
+samples/*
+!samples/Sample.ogg
+!samples/Sample.wav
+.ssh/
+*.pem
