@@ -12,6 +12,16 @@ Audio Reaction System is a C++17 prototype that detects a repeatable sound in a 
 - Monitor live audio, show input levels, and emit events when the sound matches.
 - Adjust the match threshold and listener timing.
 
+## Use cases
+
+The listener matches one recorded sound and emits an event. That event could drive actions such as:
+
+- Trigger a home appliance with a distinctive recorded voice command.
+- Switch lights with a hand clap or whistle.
+- Listen to computer speakers or another external audio source in a noisy room and react when a chosen sound plays.
+- Send an alert when a door chime or recognizable machine sound occurs.
+- Start a servo movement or animation on a specific audio cue.
+
 ## Build and test
 
 Use a C++17 compiler and CMake 3.16 or newer. On Raspberry Pi OS, install them with `sudo apt update && sudo apt install build-essential cmake`. The `AudioReactionSystem.slnx` solution is also available on Windows.
