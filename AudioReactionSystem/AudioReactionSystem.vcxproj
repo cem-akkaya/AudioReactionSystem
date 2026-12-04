@@ -164,15 +164,19 @@
   <ItemGroup>
     <ClCompile Include="AudioLevelMeter.cpp" />
     <ClCompile Include="AudioLevelMonitor.cpp" />
+    <ClCompile Include="ListenerDisplay.cpp" />
     <ClCompile Include="AudioSample.cpp" />
     <ClCompile Include="AudioSampleRecorder.cpp" />
     <ClCompile Include="AudioTriggerDetector.cpp" />
+    <ClCompile Include="SignalOutputObserver.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AudioLevelMeter.h" />
+    <ClInclude Include="ListenerDisplay.h" />
     <ClInclude Include="AudioSample.h" />
     <ClInclude Include="AudioSampleRecorder.h" />
     <ClInclude Include="AudioTriggerDetector.h" />
+    <ClInclude Include="SignalOutputObserver.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

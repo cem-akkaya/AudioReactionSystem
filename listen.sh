@@ -26,14 +26,25 @@ if [[ ! -f samples/Sample.wav ]]; then
     exit 1
 fi
 
-if [[ -x ./AudioLevelMonitor ]]; then
-    Monitor=./AudioLevelMonitor
-elif [[ -x ./cmake-build-audio/AudioLevelMonitor ]]; then
+if [[ -x ./cmake-build-audio/AudioLevelMonitor ]]; then
     Monitor=./cmake-build-audio/AudioLevelMonitor
+elif [[ -x ./AudioLevelMonitor ]]; then
+    Monitor=./AudioLevelMonitor
 else
     echo "AudioLevelMonitor was not found. Build the project first." >&2
     exit 1
 fi
 
 echo "Listening on ALSA device: $Device" >&2
-arecord -D "$Device" -q -f S16_LE -r 16000 -c 1 -t raw | "$Monitor" listen "$@"
+DisplayArgs=()
+if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+if [[ -z "${WAYLAND_DISPLAY:-}" && -S "$XDG_RUNTIME_DIR/wayland-0" ]]; then
+    export WAYLAND_DISPLAY=wayland-0
+fi
+if [[ -n "${WAYLAND_DISPLAY:-}" || -n "${DISPLAY:-}" ]]; then
+    DisplayArgs=(--display)
+fi
+
+arecord -D "$Device" -q -f S16_LE -r 16000 -c 1 -t raw | "$Monitor" listen "${DisplayArgs[@]}" "$@"

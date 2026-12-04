@@ -5,6 +5,7 @@
 #include "../AudioReactionSystem/AudioTriggerDetector.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -33,6 +34,21 @@ namespace
         {
             Stream[Start + Index] += Splash[Index] * Gain;
         }
+    }
+
+    std::vector<float> MakeSteppedCue(size_t SampleRate, size_t SampleCount)
+    {
+        constexpr double Pi = 3.14159265358979323846;
+        constexpr std::array<double, 6> Frequencies{420.0, 1500.0, 700.0, 2200.0, 1100.0, 3000.0};
+        std::vector<float> Samples(SampleCount);
+        double Phase = 0.0;
+        for (size_t Index = 0; Index < SampleCount; ++Index)
+        {
+            const size_t Step = (Index / (SampleRate / 4)) % Frequencies.size();
+            Phase += 2.0 * Pi * Frequencies[Step] / SampleRate;
+            Samples[Index] = 0.25f * static_cast<float>(std::sin(Phase));
+        }
+        return Samples;
     }
 }
 
@@ -151,4 +167,36 @@ int main()
     SpectralDetector.AddSamples(Background.data(), Background.size(), 16000);
     SpectralDetector.Flush();
     assert(SpectralEvents.empty());
+
+    const std::vector<float> EarlyCue = MakeSteppedCue(16000, 3 * 16000);
+    std::vector<float> EarlyStream(6 * 16000);
+    RandomState = 0xA1B2C3D4;
+    for (float& Sample : EarlyStream)
+    {
+        RandomState = RandomState * 1664525u + 1013904223u;
+        Sample = (static_cast<float>((RandomState >> 8) & 0xFFFF) / 32768.0f - 1.0f) * 0.01f;
+    }
+    const size_t EarlyCueStart = 2 * 16000 + 137;
+    AddSplash(EarlyStream, Splash, 8000, 0.6f);
+    AddSplash(EarlyStream, EarlyCue, EarlyCueStart, 0.8f);
+
+    FAudioTriggerSettings EarlySettings;
+    EarlySettings.MatchThreshold = 0.75f;
+    EarlySettings.BlockSize = 4096;
+    std::vector<FAudioTriggerEvent> EarlyEvents;
+    FAudioTriggerDetector EarlyDetector(FAudioSample(16000, EarlyCue), EarlySettings, [&EarlyEvents](const FAudioTriggerEvent& Event) { EarlyEvents.push_back(Event); });
+    size_t DetectionSample = 0;
+    for (size_t Offset = 0; Offset < EarlyStream.size(); Offset += 511)
+    {
+        const size_t Count = std::min<size_t>(511, EarlyStream.size() - Offset);
+        EarlyDetector.AddSamples(EarlyStream.data() + Offset, Count, 16000);
+        if (DetectionSample == 0 && !EarlyEvents.empty())
+        {
+            DetectionSample = Offset + Count;
+        }
+    }
+    EarlyDetector.Flush();
+    assert(EarlyEvents.size() == 1);
+    assert(EarlyEvents[0].StartSample >= EarlyCueStart - 1024 && EarlyEvents[0].StartSample <= EarlyCueStart + 1024);
+    assert(DetectionSample >= EarlyCueStart + 16000 && DetectionSample < EarlyCueStart + 2 * 16000);
 }

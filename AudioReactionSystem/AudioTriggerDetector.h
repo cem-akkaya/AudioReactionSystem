@@ -15,7 +15,7 @@
 
 struct FAudioTriggerSettings
 {
-    float MatchThreshold = 0.5f;
+    float MatchThreshold = 0.75f;
     float MinimumWindowRms = 0.01f;
     float CooldownSeconds = 1.0f;
     size_t BlockSize = 1024;
@@ -42,14 +42,17 @@ private:
     static constexpr size_t SpectralWindowSize = 1024;
     static constexpr size_t SpectralHopSize = 256;
     static constexpr size_t SpectralBandCount = 24;
+    static constexpr double EarlyMatchSeconds = 1.5;
     using FSpectralFrame = std::array<double, SpectralBandCount>;
 
     static void Transform(std::vector<std::complex<double>>& Values, bool bInverse);
+    static double CenterSpectralFrames(std::vector<FSpectralFrame>& Frames);
     void ProcessBlock(const float* InSamples, size_t InSampleCount);
     void InitializeSpectralReference(const std::vector<float>& InReferenceSamples);
     FSpectralFrame MakeSpectralFrame(const float* InSamples, double& OutRms) const;
     void ProcessSpectralSamples(const float* InSamples, size_t InSampleCount);
-    double CalculateSpectralMatchScore() const;
+    void TrySpectralMatch(const std::vector<FSpectralFrame>& InReferenceFrames, double InReferenceEnergy, double InThreshold, bool bEarlyMatch);
+    double CalculateSpectralMatchScore(const std::vector<FSpectralFrame>& InReferenceFrames, double InReferenceEnergy) const;
 
     int SampleRate;
     size_t ReferenceLength;
@@ -68,8 +71,10 @@ private:
     std::array<size_t, SpectralBandCount> SpectralBandEnds{};
     double SpectralWindowScale = 0.0;
     double ReferenceSpectralEnergy = 0.0;
+    double EarlyReferenceSpectralEnergy = 0.0;
     uint64_t NextSpectralFrameStart = 0;
     std::vector<FSpectralFrame> CenteredReferenceSpectralFrames;
+    std::vector<FSpectralFrame> CenteredEarlyReferenceSpectralFrames;
     std::deque<FSpectralFrame> LiveSpectralFrames;
     std::deque<double> LiveSpectralRms;
     std::vector<float> PendingSpectralSamples;

@@ -147,8 +147,29 @@ void FAudioTriggerDetector::InitializeSpectralReference(const std::vector<float>
         ReferenceFrames.push_back(MakeSpectralFrame(InReferenceSamples.data() + Offset, FrameRms));
     }
 
+    const size_t EarlySampleCount = std::min(ReferenceLength, static_cast<size_t>(SampleRate * EarlyMatchSeconds));
+    const size_t EarlyFrameCount = EarlySampleCount >= SpectralWindowSize ? 1 + (EarlySampleCount - SpectralWindowSize) / SpectralHopSize : 0;
+    if (EarlyFrameCount >= 4 && EarlyFrameCount < ReferenceFrames.size())
+    {
+        std::vector<FSpectralFrame> EarlyFrames(ReferenceFrames.begin(), ReferenceFrames.begin() + EarlyFrameCount);
+        EarlyReferenceSpectralEnergy = CenterSpectralFrames(EarlyFrames);
+        if (EarlyReferenceSpectralEnergy > std::numeric_limits<double>::epsilon())
+        {
+            CenteredEarlyReferenceSpectralFrames = std::move(EarlyFrames);
+        }
+    }
+
+    ReferenceSpectralEnergy = CenterSpectralFrames(ReferenceFrames);
+    if (ReferenceSpectralEnergy > std::numeric_limits<double>::epsilon())
+    {
+        CenteredReferenceSpectralFrames = std::move(ReferenceFrames);
+    }
+}
+
+double FAudioTriggerDetector::CenterSpectralFrames(std::vector<FSpectralFrame>& Frames)
+{
     FSpectralFrame BandMeans{};
-    for (const FSpectralFrame& Frame : ReferenceFrames)
+    for (const FSpectralFrame& Frame : Frames)
     {
         for (size_t Band = 0; Band < SpectralBandCount; ++Band)
         {
@@ -157,20 +178,19 @@ void FAudioTriggerDetector::InitializeSpectralReference(const std::vector<float>
     }
     for (double& Mean : BandMeans)
     {
-        Mean /= ReferenceFrames.size();
+        Mean /= Frames.size();
     }
-    for (FSpectralFrame& Frame : ReferenceFrames)
+
+    double Energy = 0.0;
+    for (FSpectralFrame& Frame : Frames)
     {
         for (size_t Band = 0; Band < SpectralBandCount; ++Band)
         {
             Frame[Band] -= BandMeans[Band];
-            ReferenceSpectralEnergy += Frame[Band] * Frame[Band];
+            Energy += Frame[Band] * Frame[Band];
         }
     }
-    if (ReferenceSpectralEnergy > std::numeric_limits<double>::epsilon())
-    {
-        CenteredReferenceSpectralFrames = std::move(ReferenceFrames);
-    }
+    return Energy;
 }
 
 FAudioTriggerDetector::FSpectralFrame FAudioTriggerDetector::MakeSpectralFrame(const float* InSamples, double& OutRms) const
@@ -217,56 +237,74 @@ void FAudioTriggerDetector::ProcessSpectralSamples(const float* InSamples, size_
             LiveSpectralFrames.pop_front();
             LiveSpectralRms.pop_front();
         }
-        if (LiveSpectralFrames.size() == CenteredReferenceSpectralFrames.size())
-        {
-            const uint64_t StartSample = NextSpectralFrameStart - (CenteredReferenceSpectralFrames.size() - 1) * SpectralHopSize;
-            if (StartSample >= NextAllowedStart)
-            {
-                double MeanSquareRms = 0.0;
-                for (const double Rms : LiveSpectralRms)
-                {
-                    MeanSquareRms += Rms * Rms;
-                }
-                const double WindowRms = std::sqrt(MeanSquareRms / LiveSpectralRms.size());
-                if (WindowRms >= Settings.MinimumWindowRms)
-                {
-                    const double MatchScore = CalculateSpectralMatchScore();
-                    if (MatchScore >= Settings.MatchThreshold)
-                    {
-                        NextAllowedStart = StartSample + CooldownSamples + 1;
-                        OnTriggered(FAudioTriggerEvent{StartSample, static_cast<float>(std::min(1.0, MatchScore))});
-                    }
-                }
-            }
-        }
+        const double EarlyThreshold = std::min(1.0, static_cast<double>(Settings.MatchThreshold) + 0.1);
+        TrySpectralMatch(CenteredEarlyReferenceSpectralFrames, EarlyReferenceSpectralEnergy, EarlyThreshold, true);
+        TrySpectralMatch(CenteredReferenceSpectralFrames, ReferenceSpectralEnergy, Settings.MatchThreshold, false);
         PendingSpectralSamples.erase(PendingSpectralSamples.begin(), PendingSpectralSamples.begin() + SpectralHopSize);
         NextSpectralFrameStart += SpectralHopSize;
     }
 }
 
-double FAudioTriggerDetector::CalculateSpectralMatchScore() const
+void FAudioTriggerDetector::TrySpectralMatch(const std::vector<FSpectralFrame>& InReferenceFrames, double InReferenceEnergy, double InThreshold, bool bEarlyMatch)
+{
+    if (InReferenceFrames.empty() || LiveSpectralFrames.size() < InReferenceFrames.size())
+    {
+        return;
+    }
+
+    const uint64_t StartSample = NextSpectralFrameStart - (InReferenceFrames.size() - 1) * SpectralHopSize;
+    if (StartSample < NextAllowedStart)
+    {
+        return;
+    }
+
+    double MeanSquareRms = 0.0;
+    const size_t LiveOffset = LiveSpectralFrames.size() - InReferenceFrames.size();
+    for (size_t Index = LiveOffset; Index < LiveSpectralRms.size(); ++Index)
+    {
+        MeanSquareRms += LiveSpectralRms[Index] * LiveSpectralRms[Index];
+    }
+    const double WindowRms = std::sqrt(MeanSquareRms / InReferenceFrames.size());
+    if (WindowRms < Settings.MinimumWindowRms)
+    {
+        return;
+    }
+
+    const double MatchScore = CalculateSpectralMatchScore(InReferenceFrames, InReferenceEnergy);
+    if (MatchScore < InThreshold)
+    {
+        return;
+    }
+
+    const uint64_t MinimumGap = bEarlyMatch ? std::max<uint64_t>(CooldownSamples, ReferenceLength) : CooldownSamples;
+    NextAllowedStart = StartSample + MinimumGap + 1;
+    OnTriggered(FAudioTriggerEvent{StartSample, static_cast<float>(std::min(1.0, MatchScore))});
+}
+
+double FAudioTriggerDetector::CalculateSpectralMatchScore(const std::vector<FSpectralFrame>& InReferenceFrames, double InReferenceEnergy) const
 {
     FSpectralFrame BandMeans{};
-    for (const FSpectralFrame& Frame : LiveSpectralFrames)
+    const size_t LiveOffset = LiveSpectralFrames.size() - InReferenceFrames.size();
+    for (size_t Index = 0; Index < InReferenceFrames.size(); ++Index)
     {
         for (size_t Band = 0; Band < SpectralBandCount; ++Band)
         {
-            BandMeans[Band] += Frame[Band];
+            BandMeans[Band] += LiveSpectralFrames[LiveOffset + Index][Band];
         }
     }
     for (double& Mean : BandMeans)
     {
-        Mean /= LiveSpectralFrames.size();
+        Mean /= InReferenceFrames.size();
     }
 
     double CrossProduct = 0.0;
     double LiveEnergy = 0.0;
-    for (size_t Index = 0; Index < LiveSpectralFrames.size(); ++Index)
+    for (size_t Index = 0; Index < InReferenceFrames.size(); ++Index)
     {
         for (size_t Band = 0; Band < SpectralBandCount; ++Band)
         {
-            const double CenteredLive = LiveSpectralFrames[Index][Band] - BandMeans[Band];
-            CrossProduct += CenteredReferenceSpectralFrames[Index][Band] * CenteredLive;
+            const double CenteredLive = LiveSpectralFrames[LiveOffset + Index][Band] - BandMeans[Band];
+            CrossProduct += InReferenceFrames[Index][Band] * CenteredLive;
             LiveEnergy += CenteredLive * CenteredLive;
         }
     }
@@ -274,7 +312,7 @@ double FAudioTriggerDetector::CalculateSpectralMatchScore() const
     {
         return 0.0;
     }
-    return CrossProduct / std::sqrt(ReferenceSpectralEnergy * LiveEnergy);
+    return CrossProduct / std::sqrt(InReferenceEnergy * LiveEnergy);
 }
 
 void FAudioTriggerDetector::ProcessBlock(const float* InSamples, size_t InSampleCount)

@@ -4,6 +4,8 @@
 #include "AudioLevelMeter.h"
 #include "AudioSampleRecorder.h"
 #include "AudioTriggerDetector.h"
+#include "ListenerDisplay.h"
+#include "SignalOutputObserver.h"
 
 #include <algorithm>
 #include <array>
@@ -107,8 +109,8 @@ namespace
     public:
         using FClock = std::chrono::steady_clock;
 
-        FListenerCycle(const FListenerTimingSettings& InSettings, std::function<void(const char*)> InOnTriggered)
-            : Settings(InSettings), OnTriggered(std::move(InOnTriggered))
+        FListenerCycle(const FListenerTimingSettings& InSettings, std::function<void(const char*)> InOnTriggered, std::function<void(float)> InOnMatchAccepted)
+            : Settings(InSettings), OnTriggered(std::move(InOnTriggered)), OnMatchAccepted(std::move(InOnMatchAccepted))
         {
         }
 
@@ -136,6 +138,7 @@ namespace
                 << "MATCH at " << static_cast<double>(Event.StartSample) / SampleRate
                 << "s, score " << Event.MatchScore
                 << "; next trigger in " << Settings.MatchDelaySeconds << "s" << std::endl;
+            OnMatchAccepted(Event.MatchScore);
         }
 
         void Tick()
@@ -158,6 +161,7 @@ namespace
 
         FListenerTimingSettings Settings;
         std::function<void(const char*)> OnTriggered;
+        std::function<void(float)> OnMatchAccepted;
         FClock::time_point NextTriggerAt;
         bool bWaitingForMatchDelay = false;
     };
@@ -180,25 +184,41 @@ namespace
         Meter.Flush();
     }
 
-    void RunListener(const FAudioSample& Reference, const FAudioTriggerSettings& Settings, const FListenerTimingSettings& Timing, const int16_t* InitialSamples = nullptr, size_t InitialCount = 0)
+    void RunListener(const FAudioSample& Reference, const FAudioTriggerSettings& Settings, const FListenerTimingSettings& Timing, bool bShowDisplay, const int16_t* InitialSamples = nullptr, size_t InitialCount = 0)
     {
         if (Reference.GetSampleRate() != SampleRate)
         {
             throw std::invalid_argument("Reference sample must be 16 kHz mono audio.");
         }
-        FListenerCycle Cycle(Timing, [](const char* Reason)
+        FSignalOutputObserver OutputObserver;
+        FListenerDisplay Display(bShowDisplay);
+        const auto OnTrigger = [&OutputObserver, &Display, &Timing](const char* Reason)
         {
             std::cout << "TRIGGER " << Reason << std::endl;
-        });
+            OutputObserver.OnTriggered();
+            Display.OnTriggered(Reason, Timing.RepeatSeconds);
+        };
+        const auto OnMatchAccepted = [&OutputObserver, &Display, &Timing](float Score)
+        {
+            OutputObserver.OnTriggered();
+            Display.OnMatch(Score, Timing.MatchDelaySeconds);
+        };
+        FListenerCycle Cycle(Timing, OnTrigger, OnMatchAccepted);
         FAudioTriggerDetector Detector(Reference, Settings, [&Cycle](const FAudioTriggerEvent& Event) { Cycle.OnMatch(Event); });
-        FAudioLevelMeter Meter(SampleRate / 2, PrintLevel);
+        FAudioLevelMeter Meter(SampleRate / 2, [&Display](const FAudioLevelReading& Reading)
+        {
+            PrintLevel(Reading);
+            Display.OnLevel(Reading.RmsPercent, Reading.PeakPercent);
+        });
         Cycle.Start();
+        Display.Tick();
         if (InitialCount > 0)
         {
             Meter.AddSamples(InitialSamples, InitialCount);
             const std::vector<float> Samples = ToFloatSamples(InitialSamples, InitialCount);
             Detector.AddSamples(Samples.data(), Samples.size(), SampleRate);
             Cycle.Tick();
+            Display.Tick();
         }
         std::cerr << "Listening for matches against " << ReferencePath << std::endl;
         std::array<int16_t, 1024> Buffer{};
@@ -209,6 +229,7 @@ namespace
             const std::vector<float> Samples = ToFloatSamples(Buffer.data(), Count);
             Detector.AddSamples(Samples.data(), Samples.size(), SampleRate);
             Cycle.Tick();
+            Display.Tick();
         }
         Meter.Flush();
         Detector.Flush();
@@ -238,7 +259,13 @@ namespace
                 std::filesystem::create_directories("samples");
                 Reference.SaveWav(ReferencePath);
                 std::cerr << "Reference saved to " << ReferencePath << std::endl;
-                RunListener(Reference, Settings, Timing, Buffer.data() + RecordingCount, Count - RecordingCount);
+                RunListener(
+                    Reference,
+                    Settings,
+                    Timing,
+                    false,
+                    Buffer.data() + RecordingCount,
+                    Count - RecordingCount);
                 return;
             }
         }
@@ -247,8 +274,9 @@ namespace
     void PrintUsage()
     {
         std::cerr << "Usage: AudioLevelMonitor [levels]\n"
+            << "       AudioLevelMonitor signal\n"
             << "       AudioLevelMonitor record <seconds> [threshold] [repeat_seconds] [match_delay_seconds]\n"
-            << "       AudioLevelMonitor listen [threshold] [repeat_seconds] [match_delay_seconds]\n"
+            << "       AudioLevelMonitor listen [--display] [threshold] [repeat_seconds] [match_delay_seconds]\n"
             << "Input: 16 kHz mono 16-bit PCM on stdin. Reference: " << ReferencePath << std::endl;
     }
 }
@@ -258,7 +286,8 @@ int main(int argc, char* argv[])
     if (argc > 1)
     {
         const std::string Mode(argv[1]);
-        if ((Mode == "levels" && argc != 2) || (Mode == "listen" && argc > 5) || (Mode == "record" && (argc < 3 || argc > 6)) || (Mode != "levels" && Mode != "listen" && Mode != "record"))
+        const bool bDisplay = Mode == "listen" && argc > 2 && std::string(argv[2]) == "--display";
+        if ((Mode == "levels" && argc != 2) || (Mode == "signal" && argc != 2) || (Mode == "listen" && argc > (bDisplay ? 6 : 5)) || (Mode == "record" && (argc < 3 || argc > 6)) || (Mode != "levels" && Mode != "signal" && Mode != "listen" && Mode != "record"))
         {
             PrintUsage();
             return 2;
@@ -274,9 +303,24 @@ int main(int argc, char* argv[])
         {
             RunLevels();
         }
+        else if (std::string(argv[1]) == "signal")
+        {
+            FSignalOutputObserver OutputObserver;
+            if (!OutputObserver.OnTriggered())
+            {
+                return 1;
+            }
+            std::cout << "SIGNAL sent" << std::endl;
+        }
         else if (std::string(argv[1]) == "listen")
         {
-            RunListener(FAudioSample::LoadWav(ReferencePath), MakeSettings(argc, argv, 2), MakeTimingSettings(argc, argv, 3));
+            const bool bDisplay = argc > 2 && std::string(argv[2]) == "--display";
+            const int ThresholdArgument = bDisplay ? 3 : 2;
+            RunListener(
+                FAudioSample::LoadWav(ReferencePath),
+                MakeSettings(argc, argv, ThresholdArgument),
+                MakeTimingSettings(argc, argv, ThresholdArgument + 1),
+                bDisplay);
         }
         else
         {

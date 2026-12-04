@@ -21,6 +21,9 @@
     <ClCompile Include="AudioLevelMonitor.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="ListenerDisplay.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="AudioSample.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -30,9 +33,15 @@
     <ClCompile Include="AudioTriggerDetector.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="SignalOutputObserver.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AudioLevelMeter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ListenerDisplay.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="AudioSample.h">
@@ -42,6 +51,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="AudioTriggerDetector.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SignalOutputObserver.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
