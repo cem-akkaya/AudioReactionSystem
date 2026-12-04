@@ -47,4 +47,4 @@ if [[ -n "${WAYLAND_DISPLAY:-}" || -n "${DISPLAY:-}" ]]; then
     DisplayArgs=(--display)
 fi
 
-arecord -D "$Device" -q -f S16_LE -r 16000 -c 1 -t raw | "$Monitor" listen "${DisplayArgs[@]}" "$@"
+arecord -D "$Device" -q -f S16_LE -r 16000 -c 1 -t raw -F 20000 -B 80000 | "$Monitor" listen "${DisplayArgs[@]}" "$@"

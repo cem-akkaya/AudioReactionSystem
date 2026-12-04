@@ -53,7 +53,7 @@ From the project directory on the Pi, listen using the default ALSA device (`plu
 ./listen.sh
 ```
 
-When Sultan's desktop is running, `listen.sh` opens a fullscreen status view on its screen, including when launched over SSH. Console levels and events continue printing in the terminal. The central bar tracks time toward the next 29-second trigger; after a match, it tracks the 2-second delay. The view also shows RMS, peak, the last trigger reason, and the last match score. It updates at most four times per second to keep the SPI screen responsive.
+When Sultan's desktop is running, `listen.sh` opens a fullscreen status view on its screen, including when launched over SSH. Console levels and events continue printing in the terminal. The central bar tracks time toward the next 29-second trigger; after a match, it tracks the 2-second delay. The view also shows RMS, peak, the last trigger reason, and the last match score. The view refreshes about ten times per second, and console levels print five times per second.
 
 Press Esc on the Pi to close only the fullscreen view. Press Ctrl+C in the terminal to stop listening. If no desktop session is available, `listen.sh` runs console-only. A direct `AudioLevelMonitor listen` command runs console-only unless `--display` follows `listen`.
 
@@ -66,6 +66,8 @@ For another microphone, select its ALSA device:
 Run `arecord -L` to find your microphone's device name.
 
 Listener mode fires `TRIGGER startup` immediately. Without a match, it fires `TRIGGER timer` every 29 seconds. A match prints `MATCH` and emits a signal immediately; after 2 seconds it fires `TRIGGER match`, emits another signal, and restarts the 29-second timer. Matches during the delay are ignored.
+
+The listener can recognize the sound after roughly 0.75 seconds when the early match is clear. The `TRIGGER match` line is the separate, intentional 2-second follow-up; the USB signal on `MATCH` is immediate.
 
 Each `TRIGGER` emits a signal over USB-C, delivered to the connected PC as a press and release of the physical backtick key to the left of `1`. To enable USB signal output on the Pi, use a data-capable USB-C cable and run this setup once:
 

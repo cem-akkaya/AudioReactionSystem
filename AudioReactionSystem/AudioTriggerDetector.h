@@ -42,7 +42,7 @@ private:
     static constexpr size_t SpectralWindowSize = 1024;
     static constexpr size_t SpectralHopSize = 256;
     static constexpr size_t SpectralBandCount = 24;
-    static constexpr double EarlyMatchSeconds = 1.5;
+    static constexpr double EarlyMatchSeconds = 0.75;
     using FSpectralFrame = std::array<double, SpectralBandCount>;
 
     static void Transform(std::vector<std::complex<double>>& Values, bool bInverse);

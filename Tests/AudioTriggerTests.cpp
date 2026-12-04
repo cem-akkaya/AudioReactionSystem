@@ -198,5 +198,5 @@ int main()
     EarlyDetector.Flush();
     assert(EarlyEvents.size() == 1);
     assert(EarlyEvents[0].StartSample >= EarlyCueStart - 1024 && EarlyEvents[0].StartSample <= EarlyCueStart + 1024);
-    assert(DetectionSample >= EarlyCueStart + 16000 && DetectionSample < EarlyCueStart + 2 * 16000);
+    assert(DetectionSample >= EarlyCueStart + 11000 && DetectionSample < EarlyCueStart + 15000);
 }

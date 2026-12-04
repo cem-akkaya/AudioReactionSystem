@@ -32,7 +32,8 @@ namespace
     constexpr int SampleRate = 16000;
     constexpr const char* ReferencePath = "samples/Sample.wav";
 
-    size_t ReadSamples(std::array<int16_t, 1024>& Buffer)
+    template <size_t BufferSize>
+    size_t ReadSamples(std::array<int16_t, BufferSize>& Buffer)
     {
         std::cin.read(reinterpret_cast<char*>(Buffer.data()), Buffer.size() * sizeof(int16_t));
         const std::streamsize ByteCount = std::cin.gcount();
@@ -205,7 +206,7 @@ namespace
         };
         FListenerCycle Cycle(Timing, OnTrigger, OnMatchAccepted);
         FAudioTriggerDetector Detector(Reference, Settings, [&Cycle](const FAudioTriggerEvent& Event) { Cycle.OnMatch(Event); });
-        FAudioLevelMeter Meter(SampleRate / 2, [&Display](const FAudioLevelReading& Reading)
+        FAudioLevelMeter Meter(SampleRate / 5, [&Display](const FAudioLevelReading& Reading)
         {
             PrintLevel(Reading);
             Display.OnLevel(Reading.RmsPercent, Reading.PeakPercent);
@@ -221,7 +222,7 @@ namespace
             Display.Tick();
         }
         std::cerr << "Listening for matches against " << ReferencePath << std::endl;
-        std::array<int16_t, 1024> Buffer{};
+        std::array<int16_t, 512> Buffer{};
         while (const size_t Count = ReadSamples(Buffer))
         {
             Cycle.Tick();

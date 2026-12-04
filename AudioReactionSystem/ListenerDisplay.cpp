@@ -247,7 +247,7 @@ void FListenerDisplay::Tick()
     if (Now >= Implementation->NextRenderAt)
     {
         Implementation->Render(Now);
-        Implementation->NextRenderAt = Now + std::chrono::milliseconds(250);
+        Implementation->NextRenderAt = Now + std::chrono::milliseconds(80);
     }
 #endif
 }
